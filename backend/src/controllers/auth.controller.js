@@ -3,21 +3,24 @@ import { ApiError, asyncHandler } from "../utils/ApiError.js";
 import { sendResponse } from "../utils/ApiResponse.js";
 import {
     cookieOptions,
+    sessionCookieOptions,
     signAccessToken,
     signRefreshToken,
     verifyRefreshToken,
 } from "../utils/jwt.js";
 
-const issueTokens = async (user, res) => {
+const issueTokens = async (user, res, previousRefreshToken) => {
     const payload = { sub: user._id.toString(), role: user.role };
     const accessToken = signAccessToken(payload);
     const refreshToken = signRefreshToken(payload);
 
-    user.refreshToken = refreshToken;
-    await user.save({ validateBeforeSave: false });
+    const filter = { _id: user._id };
+    if (previousRefreshToken) filter.refreshToken = previousRefreshToken;
+    const result = await User.updateOne(filter, { $set: { refreshToken } });
+    if (result.matchedCount !== 1) throw new ApiError(401, "Refresh token rejected");
 
-    res.cookie("accessToken", accessToken, cookieOptions("access"));
-    res.cookie("refreshToken", refreshToken, cookieOptions("refresh"));
+    res.cookie("accessToken", accessToken, sessionCookieOptions("access"));
+    res.cookie("refreshToken", refreshToken, sessionCookieOptions("refresh"));
 
     return { accessToken, refreshToken };
 };
@@ -58,8 +61,8 @@ export const logout = asyncHandler(async (req, res) => {
     if (req.user?.id) {
         await User.findByIdAndUpdate(req.user.id, { $unset: { refreshToken: 1 } });
     }
-    res.clearCookie("accessToken", cookieOptions("access"));
-    res.clearCookie("refreshToken", cookieOptions("refresh"));
+    res.clearCookie("accessToken", cookieOptions());
+    res.clearCookie("refreshToken", cookieOptions());
     sendResponse(res, 200, null, "Logged out successfully");
 });
 
@@ -78,12 +81,12 @@ export const refresh = asyncHandler(async (req, res) => {
         throw new ApiError(401, "Invalid or expired refresh token");
     }
 
-    const user = await User.findById(payload.sub).select("+refreshToken");
-    if (!user || user.refreshToken !== incoming) {
+    const user = await User.findById(payload.sub);
+    if (!user) {
         throw new ApiError(401, "Refresh token rejected");
     }
 
-    const tokens = await issueTokens(user, res);
+    const tokens = await issueTokens(user, res, incoming);
     sendResponse(res, 200, tokens, "Tokens refreshed");
 });
 

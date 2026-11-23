@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { config } from "../config/index.js";
 
@@ -5,7 +6,10 @@ export const signAccessToken = (payload) =>
     jwt.sign(payload, config.jwt.accessSecret, { expiresIn: config.jwt.accessExpiresIn });
 
 export const signRefreshToken = (payload) =>
-    jwt.sign(payload, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiresIn });
+    jwt.sign(payload, config.jwt.refreshSecret, {
+        expiresIn: config.jwt.refreshExpiresIn,
+        jwtid: randomUUID(),
+    });
 
 export const verifyAccessToken = (token) => jwt.verify(token, config.jwt.accessSecret);
 export const verifyRefreshToken = (token) => jwt.verify(token, config.jwt.refreshSecret);
@@ -20,13 +24,17 @@ const parseExpiry = (str) => {
     return Number(n) * mult[unit];
 };
 
-export const cookieOptions = (kind = "access") => ({
+export const cookieOptions = () => ({
     httpOnly: true,
     secure: config.cookie.secure,
     sameSite: config.cookie.sameSite,
+    path: "/",
+});
+
+export const sessionCookieOptions = (kind) => ({
+    ...cookieOptions(),
     maxAge:
         kind === "refresh"
             ? parseExpiry(config.jwt.refreshExpiresIn)
             : parseExpiry(config.jwt.accessExpiresIn),
-    path: "/",
 });

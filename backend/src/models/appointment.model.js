@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { startOfDay } from "date-fns";
 
 /**
  * Per-doctor, per-day counter used to assign monotonically increasing
@@ -52,6 +53,7 @@ const appointmentSchema = new mongoose.Schema(
             },
         },
         date: { type: Date, required: true, default: Date.now },
+        bookingDay: Date,
         status: {
             type: String,
             enum: ["Pending", "CheckedIn", "Completed", "Cancelled"],
@@ -64,22 +66,26 @@ const appointmentSchema = new mongoose.Schema(
 );
 
 appointmentSchema.index({ doctorId: 1, date: 1 });
-
-appointmentSchema.pre("save", async function (next) {
-    if (!this.isNew) return next();
-    try {
-        const todayDate = new Date();
-        todayDate.setHours(0, 0, 0, 0);
-        const counter = await Counter.findOneAndUpdate(
-            { doctorId: this.doctorId, date: todayDate },
-            { $inc: { count: 1 } },
-            { new: true, upsert: true, setDefaultsOnInsert: true }
-        );
-        this.queueNumber = counter.count;
-        next();
-    } catch (err) {
-        next(err);
+appointmentSchema.index(
+    { doctorId: 1, bookedBy: 1, bookingDay: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            bookingDay: { $exists: true },
+            status: { $in: ["Pending", "CheckedIn"] },
+        },
     }
+);
+
+appointmentSchema.pre("save", async function () {
+    if (!this.isNew) return;
+    this.bookingDay = startOfDay(this.date);
+    const counter = await Counter.findOneAndUpdate(
+        { doctorId: this.doctorId, date: this.bookingDay },
+        { $inc: { count: 1 } },
+        { new: true, upsert: true, setDefaultsOnInsert: true }
+    );
+    this.queueNumber = counter.count;
 });
 
 export const Appointment = mongoose.model("Appointment", appointmentSchema);

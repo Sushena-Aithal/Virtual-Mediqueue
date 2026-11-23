@@ -34,8 +34,14 @@ export const errorHandler = (err, req, res, _next) => {
         message = `Invalid ${err.path}`;
     }
 
+    if (res.headersSent) return _next(err);
+
     if (status >= 500) {
         logger.error(`${req.method} ${req.originalUrl} -> ${status}: ${err.stack || err.message}`);
+        if (isProd) {
+            message = "Internal Server Error";
+            details = undefined;
+        }
     } else {
         logger.warn(`${req.method} ${req.originalUrl} -> ${status}: ${message}`);
     }

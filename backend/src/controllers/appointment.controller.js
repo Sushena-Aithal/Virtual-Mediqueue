@@ -5,44 +5,53 @@ import { ApiError, asyncHandler } from "../utils/ApiError.js";
 import { sendResponse } from "../utils/ApiResponse.js";
 import { emitQueueUpdate } from "../sockets/index.js";
 
+const duplicateBooking = () =>
+    new ApiError(409, "You already have an active appointment with this doctor today");
+
+const previousStatuses = {
+    CheckedIn: ["Pending"],
+    Completed: ["CheckedIn"],
+    Cancelled: ["Pending", "CheckedIn"],
+};
+
 export const bookAppointment = asyncHandler(async (req, res) => {
     const userId = req.user.id;
     const { doctorId, patientName, age, gender, contact } = req.body;
 
     // Prevent duplicate booking with the same doctor today
-    const today = new Date();
+    const today = req.bookingTime;
     const existing = await Appointment.findOne({
         doctorId,
         bookedBy: userId,
         date: { $gte: startOfDay(today), $lte: endOfDay(today) },
         status: { $in: ["Pending", "CheckedIn"] },
     });
-    if (existing) {
-        throw new ApiError(
-            409,
-            "You already have an active appointment with this doctor today"
-        );
+    if (existing) throw duplicateBooking();
+
+    let appointment;
+    try {
+        appointment = await Appointment.create({
+            doctorId,
+            patientName,
+            age,
+            gender,
+            contact,
+            bookedBy: userId,
+            date: today,
+        });
+    } catch (err) {
+        if (err.code === 11000 && err.keyPattern?.bookingDay) throw duplicateBooking();
+        throw err;
     }
 
-    const appointment = await Appointment.create({
-        doctorId,
-        patientName,
-        age,
-        gender,
-        contact,
-        bookedBy: userId,
-    });
-
-    // Notify everyone watching this doctor's queue
-    emitQueueUpdate(doctorId, { type: "created", appointment });
-
+    emitQueueUpdate(doctorId, { type: "created" });
     sendResponse(res, 201, { appointment }, "Appointment booked successfully");
 });
 
 /**
  * Returns today's queue for a doctor.
  * - The owning doctor sees the full queue.
- * - Any patient who has booked today sees the full queue (so they can track position).
+ * - Patients who booked today can see their own record and other queue numbers/statuses.
  * - Otherwise, 403.
  */
 export const getQueueForDoctor = asyncHandler(async (req, res) => {
@@ -75,17 +84,20 @@ export const getQueueForDoctor = asyncHandler(async (req, res) => {
         .sort({ queueNumber: 1 })
         .lean();
 
-    sendResponse(res, 200, { isOwner, appointments });
+    const visibleAppointments = isOwner
+        ? appointments
+        : appointments.map((appointment) => {
+            if (appointment.bookedBy.toString() === userId) return appointment;
+            const { _id, queueNumber, status } = appointment;
+            return { _id, queueNumber, status };
+        });
+
+    sendResponse(res, 200, { isOwner, appointments: visibleAppointments });
 });
 
 export const updateAppointmentStatus = asyncHandler(async (req, res) => {
     const { appointmentId } = req.params;
     const { status } = req.body;
-
-    const allowed = ["CheckedIn", "Completed", "Cancelled"];
-    if (!allowed.includes(status)) {
-        throw new ApiError(400, `Status must be one of: ${allowed.join(", ")}`);
-    }
 
     const appt = await Appointment.findById(appointmentId);
     if (!appt) throw new ApiError(404, "Appointment not found");
@@ -101,12 +113,19 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
         throw new ApiError(403, "Only the doctor can change this status");
     }
 
-    appt.status = status;
-    await appt.save();
+    if (appt.status === status) {
+        return sendResponse(res, 200, { appointment: appt }, "Appointment updated");
+    }
+    const appointment = await Appointment.findOneAndUpdate(
+        { _id: appointmentId, status: { $in: previousStatuses[status] } },
+        { $set: { status } },
+        { new: true }
+    );
+    if (!appointment) throw new ApiError(409, "Appointment status cannot be changed");
 
-    emitQueueUpdate(appt.doctorId.toString(), { type: "updated", appointment: appt });
+    emitQueueUpdate(appt.doctorId.toString(), { type: "updated" });
 
-    sendResponse(res, 200, { appointment: appt }, "Appointment updated");
+    sendResponse(res, 200, { appointment }, "Appointment updated");
 });
 
 export const myAppointments = asyncHandler(async (req, res) => {

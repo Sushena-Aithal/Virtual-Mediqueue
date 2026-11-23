@@ -5,7 +5,7 @@ import { ApiError } from "../utils/ApiError.js";
  * using a Zod schema. On success it replaces those fields with the parsed
  * (coerced) values so controllers can trust types.
  */
-export const validate = (schema) => (req, res, next) => {
+export const validate = (schema) => (req, _res, next) => {
     const result = schema.safeParse({
         body: req.body,
         params: req.params,

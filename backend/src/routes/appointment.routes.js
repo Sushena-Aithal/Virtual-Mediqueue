@@ -32,7 +32,7 @@ router.get(
 router.patch(
     "/:appointmentId/status",
     requireAuth,
-    validate(schemas.appointmentIdParam),
+    validate(schemas.appointmentStatus),
     updateAppointmentStatus
 );
 

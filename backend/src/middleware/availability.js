@@ -3,8 +3,7 @@ import { ApiError } from "../utils/ApiError.js";
 
 /**
  * Verifies that the doctor referenced in req.body.doctorId is currently
- * within one of their availability windows. Hop-friendly: stores the
- * doctor on req so the controller doesn't refetch.
+ * within one of their availability windows.
  */
 export const ensureWithinAvailability = async (req, _res, next) => {
     try {
@@ -16,20 +15,21 @@ export const ensureWithinAvailability = async (req, _res, next) => {
         const currentDay = now.toLocaleString("en-US", { weekday: "long" });
         const currentTime = now.toTimeString().slice(0, 5); // HH:mm
 
-        const slot = doctor.availability.find((a) => a.day === currentDay);
-        if (!slot) {
+        const slots = doctor.availability.filter((a) => a.day === currentDay);
+        if (slots.length === 0) {
             return next(new ApiError(400, `Doctor is not available today (${currentDay})`));
         }
-        if (currentTime < slot.start || currentTime > slot.end) {
+        if (!slots.some(({ start, end }) => currentTime >= start && currentTime <= end)) {
+            const hours = slots.map(({ start, end }) => `${start}–${end}`).join(", ");
             return next(
                 new ApiError(
                     400,
-                    `Doctor is only available between ${slot.start} and ${slot.end} on ${currentDay}`
+                    `Doctor's hours on ${currentDay} are ${hours}`
                 )
             );
         }
 
-        req.doctor = doctor;
+        req.bookingTime = now;
         next();
     } catch (err) {
         next(err);

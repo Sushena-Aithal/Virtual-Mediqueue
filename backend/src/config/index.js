@@ -23,6 +23,7 @@ if (missing.length > 0) {
 export const config = {
     env: process.env.NODE_ENV || "development",
     port: Number(process.env.PORT || 8000),
+    host: process.env.HOST,
     clientOrigin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
 
     db: {

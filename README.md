@@ -121,7 +121,7 @@ Visit `http://localhost:5173`. The API is on `http://localhost:8000`.
 
 ### Option 2 — Manual
 
-You need MongoDB running locally (or a hosted Atlas URI), Node 18+, and npm.
+You need MongoDB 7 running locally (or a compatible hosted Atlas deployment), Node 18+, and npm. For local development, run the backend in the timezone used by the clinic's weekly schedule.
 
 **Backend**
 
@@ -129,7 +129,7 @@ You need MongoDB running locally (or a hosted Atlas URI), Node 18+, and npm.
 cd backend
 cp .env.example .env
 # edit .env — at minimum, set MONGODB_URI and the two JWT secrets
-npm install
+npm ci
 npm run dev
 ```
 
@@ -137,11 +137,15 @@ npm run dev
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
 Open `http://localhost:5173`.
+
+### Checks
+
+Run `npm test` and `npm run lint` in `backend`, and `npm run lint` and `npm run build` in `frontend`. The backend regression tests use an isolated HTTP server and model doubles, so they do not require a running MongoDB instance.
 
 ## Environment variables
 
@@ -184,6 +188,7 @@ All endpoints are mounted under `/api`. Every response uses the envelope:
 | GET    | `/doctors/search?q=&specialization=`  | —           | Filter by name / specialty         |
 | GET    | `/doctors/:doctorId`                  | —           | Single doctor (with `isOwner`)     |
 | POST   | `/doctors/register`                   | ✓           | Caller becomes the owning doctor   |
+| PATCH  | `/doctors/:doctorId/availability`     | ✓ (owner)   | Replace the weekly availability with `{ availability: [{ day, start, end }] }` |
 | GET    | `/doctors/:doctorId/announcements`    | —           | List active (24h-TTL) announcements|
 | POST   | `/doctors/:doctorId/announcements`    | ✓ (owner)   | Post a new announcement            |
 
@@ -193,7 +198,7 @@ All endpoints are mounted under `/api`. Every response uses the envelope:
 | :----: | ------------------------------------- | :--: | ---------------------------------------- |
 | POST   | `/appointments/book`                  | ✓    | Honours the doctor's availability window |
 | GET    | `/appointments/me`                    | ✓    | Caller's own appointments                |
-| GET    | `/appointments/queue/:doctorId`       | ✓    | Today's queue (owner or booked patient)  |
+| GET    | `/appointments/queue/:doctorId`       | ✓    | Owners see full records. Patients see their own records and other queue numbers and statuses. |
 | PATCH  | `/appointments/:appointmentId/status` | ✓    | `Pending` → `CheckedIn` → `Completed`, or `Cancelled` |
 
 ### Contact
@@ -209,7 +214,7 @@ All endpoints are mounted under `/api`. Every response uses the envelope:
 | --------------- | --------- | -------------------------------- | ------------------------------------ |
 | `queue:join`    | client → server | `doctorId: string`         | Subscribe to a doctor's queue room   |
 | `queue:leave`   | client → server | `doctorId: string`         | Unsubscribe                          |
-| `queue:update`  | server → client | `{ type, appointment }`    | Broadcast when an appointment changes |
+| `queue:update`  | server → client | `{ type }`                 | Signals clients to refetch the queue  |
 
 ## How the queue actually works
 

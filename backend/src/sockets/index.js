@@ -19,12 +19,14 @@ export const initSocket = (httpServer) => {
         // Subscribe to a doctor's queue
         socket.on("queue:join", (doctorId) => {
             if (typeof doctorId === "string" && /^[0-9a-fA-F]{24}$/.test(doctorId)) {
-                socket.join(`queue:${doctorId}`);
+                socket.join(`queue:${doctorId.toLowerCase()}`);
             }
         });
 
         socket.on("queue:leave", (doctorId) => {
-            socket.leave(`queue:${doctorId}`);
+            if (typeof doctorId === "string" && /^[0-9a-fA-F]{24}$/.test(doctorId)) {
+                socket.leave(`queue:${doctorId.toLowerCase()}`);
+            }
         });
 
         socket.on("disconnect", () => {
